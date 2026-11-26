@@ -105,3 +105,5 @@ python main.py eval         # Offline eval: Hit Rate@K, NDCG@K, MRR
 python main.py export       # Generate serving/ artifacts
 streamlit run streamlit_app.py
 ```
+
+<sub>This is a personal project, not affiliated with my employer. All views are my own.</sub>
