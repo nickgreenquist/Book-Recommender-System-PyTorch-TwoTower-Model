@@ -15,21 +15,34 @@ The current production model (V2) uses **quadruple shallow history pooling** —
 
 ## Results
 
-Offline evaluation on 5,000 held-out val users (rollback protocol, single target per example).
+Offline evaluation on 5,000 held-out val users: 50,000 rollback examples, one target per example, ranked against the full corpus of 14,753 books.
 
-| Metric | MSE | BPR | Softmax | + Projection | ipool | V2 | **V2 + α=0.2 (PROD)** |
-|---|---|---|---|---|---|---|---|
-| Hit Rate@10 | 4.7% | 3.5% | 10.7% | 13.0% | 14.0% | 15.5% | **16.0%** |
-| Hit Rate@50 | 17.6% | 14.4% | 28.9% | 33.0% | 36.3% | 36.1% | **36.0%** |
-| NDCG@10 | 0.0073 | 0.0042 | 0.0189 | 0.0255 | 0.0274 | 0.0859 | **0.0880** |
-| MRR | 0.024 | 0.016 | 0.053 | 0.064 | 0.067 | 0.0775 | **0.0786** |
+| Metric | V2 | **V2 + α=0.2 (PROD)** |
+|---|---|---|
+| Hit Rate@10 | 15.5% | **16.0%** |
+| Hit Rate@50 | 36.1% | **36.0%** |
+| NDCG@10 | 0.0859 | **0.0880** |
+| MRR | 0.0775 | **0.0786** |
 
-V2 + α=0.2 beats the previous PROD on every metric. Switching from MSE to softmax improved Hit Rate@10 by **127%**. Adding projection MLPs improved it a further **21%**. V2 added another **11%** on top of ipool. Menon logit adjustment (α=0.2) added a further **3%**.
+The Menon logit adjustment (α=0.2) adds about **3%** to Hit Rate@10 and raises NDCG@10 and MRR. Hit Rate@50 is flat.
+
+### Model-selection history (earlier protocol)
+
+These runs chose the architecture before V2. They used an older leave-label-out protocol: about 10 held-out books per user, ranked against a corpus of about 11k books. The protocol changed before V2, so these numbers can't be compared with the table above.
+
+| Metric | MSE | BPR | Softmax | + Projection | + Item tower pool (ipool) |
+|---|---|---|---|---|---|
+| Hit Rate@10 | 4.7% | 3.5% | 10.7% | 13.0% | 14.0% |
+| Hit Rate@50 | 17.6% | 14.4% | 28.9% | 33.0% | 36.3% |
+| NDCG@10 | 0.0073 | 0.0042 | 0.0189 | 0.0255 | 0.0274 |
+| MRR | 0.024 | 0.016 | 0.053 | 0.064 | 0.067 |
+
+Within this protocol, switching from MSE to softmax improved Hit Rate@10 by **127%**, and adding projection MLPs improved it a further **21%**.
 
 ## Key design choices
 
 - **No user ID embedding** — users are represented entirely by taste signals: quadruple history pools, genre affinity, shelf affinity, and read timestamp. Any user can get recommendations from just a few books they liked, with no retraining required.
-- **Quadruple shallow pooling** — history is partitioned into four sum pools over 32-dim ID embeddings: full, liked (rating ≥ 4), disliked (rating ≤ 2), and rating-weighted. Each pool is stabilized with LayerNorm.
+- **Quadruple shallow pooling** — history is partitioned into four sum pools over 32-dim ID embeddings: full, liked (rating ≥ 4), disliked (rating ≤ 2), and rating-weighted. Each pool is stabilized with LayerNorm. On MovieLens, an ablation found that the liked, disliked and rating-weighted pools add nothing over a plain sum pool ([write-up](https://github.com/nickgreenquist/Movie-Recommender-System-PyTorch-TwoTower-Model/blob/main/docs/multipool_user_tower_ablation/multipool_user_tower_ablation.md)). This repo hasn't run the same ablation.
 - **User shelf affinity tower** — pools the user's per-book TF-IDF shelf vectors over read history, producing a 64-dim representation of the user's shelf taste. Recovers the content signal that ipool captured through item embeddings, without the 8× training cost.
 - **Full softmax** — scores against all ~14.7k books every training step. Avoids the in-batch popularity bias of in-batch negatives, correctly surfacing canonical popular books (Shakespeare, Tolstoy, Twilight) that in-batch training systematically penalizes.
 - **Popularity logit adjustment** — Menon et al. (2021): `alpha * log1p(count_i)` added to each item's training logit. Popular items score higher as negatives, forcing the model to genuinely beat them when ranking a rare positive. Embeddings self-debias during training; raw dot products are used at inference unchanged.
